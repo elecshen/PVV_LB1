@@ -9,8 +9,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="OpenCvSharp4" Version="4.13.0.20260213" />
-    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.13.0.20260213" />
+    <PackageReference Include="FFMediaToolkit" Version="4.8.1" />
+    <PackageReference Include="SkiaSharp" Version="3.119.2" />
   </ItemGroup>
 
 </Project>
