@@ -1,28 +1,17 @@
 ﻿using FFMediaToolkit;
 using FFMediaToolkit.Decoding;
-using FFMediaToolkit.Encoding;
-using FFMediaToolkit.Graphics;
 using PVV_LB1;
-using SkiaSharp;
-using System.Collections.Concurrent;
-using System.Diagnostics;
-using System.Drawing;
+using PVV_LB1.ConsoleMonitor;
+using PVV_LB1.SceneCounter;
+using PVV_LB1.SceneCounterParallel;
 using System.Runtime.InteropServices;
 
 internal class Program
 {
-    [DllImport("kernel32.dll", SetLastError = true)]
-    static extern bool SetProcessAffinityMask(IntPtr hProcess, IntPtr dwProcessAffinityMask);
-
-    static private void SetActiveCores(int coresNum)
+    public static string ForChar(string str, char charToFind)
     {
-        Process currentProcess = Process.GetCurrentProcess();
-        int affinityMask = (1 << coresNum) - 1;
-        IntPtr affinityMaskPtr = new(affinityMask);
-        if (!SetProcessAffinityMask(currentProcess.Handle, affinityMaskPtr))
-        {
-            throw new Exception("Не удалось установить маску процессора. Ошибка: " + Marshal.GetLastWin32Error());
-        }
+        int i = str.IndexOf(charToFind);
+        return i >= 0 ? str[..i] : str;
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
@@ -32,303 +21,113 @@ internal class Program
 
     private static async Task Main(string[] args)
     {
+
         SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
-        FFmpegLoader.FFmpegPath = @"D:\source\repos\PVV_LB1\PVV_LB1\ffmpeg_dll";
+        FFmpegLoader.FFmpegPath = @".\ffmpeg_dll";
 
         var settings = new
         {
             inputPath = "D:\\pvv_lb1_data\\input\\",
-            outPath = "D:\\pvv_lb1_data\\output\\testres\\",
+            outPath = "D:\\pvv_lb1_data\\output\\",
             n = 10,
-            threshold = 0.3
+            threshold = 0.3,
+            fileNames = new string[] { "1440p_60fps.mp4", "1080p_60fps.mp4", "720p_60fps.mp4"/*, "2160p_60fps.mp4"*/ },
+            threadNums = new int[] { 1, 2, 4, 8, 16 },
+            durations = new int[] { 30/*, 60, 120 */},
+            testRepeats = 5,
+            startOffsetInSeconds = 10
         };
 
-        string[] fileNames = [/*"1440p_60fps.mp4", "1080p_60fps.mp4", "720p_60fps.mp4", */"2160p_60fps.mp4"]; 
-        foreach (var name in fileNames)
+        //foreach (var filename in new string[] { "720p.mp4", "1080p.mp4", "1440p.webm", "2160p.webm", "720p_60fps.mp4", "1080p_60fps.mp4", "1440p_60fps.mp4", "2160p_60fps.mp4" })
+        //{
+        //    Console.WriteLine(filename);
+
+        //    using var file = MediaFile.Open(settings.inputPath + filename);
+
+        //    // Print information about the video stream
+        //    Console.WriteLine($"Bitrate: {file.Info.Bitrate / 1000.0} kb/s");
+        //    var info = file.Video.Info;
+        //    Console.WriteLine($"Duration: {info.Duration}");
+        //    Console.WriteLine($"Frames count: {(info.NumberOfFrames is null ? "N/A" : info.NumberOfFrames)}");
+        //    var frameRateInfo = info.IsVariableFrameRate ? "average" : "constant";
+        //    Console.WriteLine($"Frame rate: {info.AvgFrameRate} fps ({frameRateInfo})");
+        //    Console.WriteLine($"Frame size: {info.FrameSize}");
+        //    Console.WriteLine($"Pixel format: {info.PixelFormat}");
+        //    Console.WriteLine($"Codec: {info.CodecName}");
+        //    Console.WriteLine($"Is interlaced: {info.IsInterlaced}");
+        //    Console.WriteLine();
+        //}
+
+        //return;
+
+        using var monitor = new LoadAndProgressMonitor(TimeSpan.FromMilliseconds(200));
+
+        using var cts = new CancellationTokenSource();
+        Console.CancelKeyPress += (sender, e) =>
         {
-            string tInput = settings.inputPath + name, tOutput = settings.outPath + name;
-            for (int i = 1; i <= 16; i <<= 1)
-            {
-                await RunTest($"t{i:D2}_{name}", i, tInput, tOutput, settings.n, settings.threshold);
-            }
-        }
+            cts.Cancel();
+            e.Cancel = true;
+        };
 
-        foreach (var (Key, Value) in Profiler._profiles)
+        var scp = new SceneCounterParallelTest(monitor);
+
+        try
         {
-            Console.WriteLine($"\nStepName: {Key}");
-            foreach (var t in Value)
+            foreach (var filename in settings.fileNames)
             {
-                Console.WriteLine(t);
-            }
-        }
+                string tInput = settings.inputPath + filename, name = ForChar(filename, '.');
 
-        async Task RunTest(string name, int threadsCount, string inputPath, string outputPath, int n, double threshold)
-        {
-            SetActiveCores(threadsCount);
-
-            outputPath += $"\\{name}";
-            Directory.CreateDirectory(outputPath);
-            
-
-            for (int i = 0; i < 5; i++)
-            {
-                using (Profiler.Step(name))
+                foreach (var t in settings.threadNums)
                 {
-                    await Task.WhenAll(
-                        ProcessVideoAsync(inputPath, outputPath + "\\out1.mp4", 10, 0.3, 25, 30),
-                        ProcessVideoAsync(inputPath, outputPath + "\\out2.mp4", 10, 0.3, 42, 60),
-                        ProcessVideoAsync(inputPath, outputPath + "\\out3.mp4", 10, 0.3, 0, 120));
-                }
-            }
-            Console.WriteLine($"Файл {name} протестирован на {threadsCount} потоках");
-        }
-
-        async Task ProcessVideoAsync(string inputPath, string outputPath, int n, double threshold, int start, int timeRange)
-        {
-            using var cts = new CancellationTokenSource();
-
-            async Task WrapTask(Action taskFunc, string name)
-            {
-                await Task.Run(async () =>
-                {
-                    try
+                    for (int i = 0; i < settings.testRepeats; i++)
                     {
-                        taskFunc();
+                        cts.Token.ThrowIfCancellationRequested();
+                        //scp.ReadTest($"t{t:D2}_{name}", tInput, TimeSpan.FromSeconds(settings.startOffsetInSeconds), 30, settings.n, t, cts);
+                        await scp.RunThreadedTest($"t{t}_{name}", tInput, TimeSpan.FromSeconds(settings.startOffsetInSeconds), 60, settings.n, t, cts);
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        Console.WriteLine($"Error in {name}: {ex.Message}");
-                        cts.Cancel();
-                        throw;
-                    }
-                });
-            }
-
-            var readQueue = new BlockingCollection<FrameData>(boundedCapacity: 100);
-            var histQueue = new BlockingCollection<FrameData>(boundedCapacity: 100);
-            var compareQueue = new BlockingCollection<FrameData>(boundedCapacity: 100);
-            var annotateQueue = new BlockingCollection<FrameData>(boundedCapacity: 100);
-
-            using var inputFile = MediaFile.Open(inputPath, new MediaOptions()
-            {
-                StreamsToLoad = MediaMode.Video,
-                VideoPixelFormat = ImagePixelFormat.Bgra32
-            });
-
-            int histStep = 256 / n;
-            var frameSize = inputFile.Video.Info.FrameSize;
-            int totalPixels = frameSize.Width * frameSize.Height;
-
-            using var pool = new SkBitmapPool(100, () => new SKBitmap(frameSize.Width, frameSize.Height));
-
-            var readTask = WrapTask(() => ReadFrames(inputFile.Video, readQueue, pool, start, timeRange, cts.Token), "readTask");
-
-            var processorTasks = Enumerable.Range(0, 2)
-                .Select(_ => WrapTask(() => ProcessFrames(readQueue, histQueue, n, histStep, totalPixels, cts.Token), "processorTasks"))
-                .ToArray();
-
-            var comparatorTask = WrapTask(() =>
-                CompareFramesAndCalcScene(histQueue, compareQueue, threshold, cts.Token), "comparatorTask");
-
-            var annotateTasks = Enumerable.Range(0, 1)
-                .Select(_ => WrapTask(() => AnnotateFrame(compareQueue, annotateQueue, cts.Token), "annotateTasks"))
-                .ToArray();
-
-            var saverTask = WrapTask(() =>
-                SaveFrames(annotateQueue, outputPath, (int)inputFile.Video.Info.AvgFrameRate, frameSize, pool, cts.Token), "saverTask");
-
-            await readTask;
-            readQueue.CompleteAdding();
-            await Task.WhenAll(processorTasks);
-            histQueue.CompleteAdding();
-            await comparatorTask;
-            compareQueue.CompleteAdding();
-            await Task.WhenAll(annotateTasks);
-            annotateQueue.CompleteAdding();
-            await saverTask;
-
-            cts.Token.ThrowIfCancellationRequested();
-
-            Console.WriteLine("Обработка завершена!");
-        }
-
-        void ReadFrames(
-            VideoStream stream, 
-            BlockingCollection<FrameData> outputQueue, 
-            SkBitmapPool pool, 
-            int start, 
-            int timeRange,
-            CancellationToken token)
-        {
-            var framesToRead = timeRange * (int)stream.Info.AvgFrameRate;
-
-            int frameIndex = 0;
-            var bitmap = pool.Get();
-
-            if (!stream.TryGetFrame(new(0, 0, start), out _)) return;
-            while (frameIndex < framesToRead && stream.TryGetNextFrame(bitmap.GetPixelSpan()))
-            {
-                if (token.IsCancellationRequested) return;
-
-                var frameData = new FrameData()
-                {
-                    Index = frameIndex++,
-                    Image = bitmap
-                };
-                outputQueue.Add(frameData, token);
-                bitmap = pool.Get();
-            }
-            pool.Return(bitmap);
-        }
-
-        void ProcessFrames(
-            BlockingCollection<FrameData> inputQueue,
-            BlockingCollection<FrameData> outputQueue,
-            int n,
-            int histStep,
-            int totalPixels,
-            CancellationToken token)
-        {
-            int[] rBins = new int[256];
-            int[] gBins = new int[256];
-            int[] bBins = new int[256];
-            for (int i = 0; i < 256; i++)
-            {
-                int bin = i / histStep;
-                if (bin >= n) bin = n - 1;
-                rBins[i] = bin;
-                gBins[i] = n + bin;
-                bBins[i] = 2 * n + bin;
-            }
-
-            foreach (var frameData in inputQueue.GetConsumingEnumerable(token))
-            {
-                frameData.histogram = ComputeHistogram(frameData.Image.GetPixelSpan());
-                outputQueue.Add(frameData, token);
-            }
-
-            double[] ComputeHistogram(Span<byte> image)
-            {
-                double[] histogram = new double[3 * n];
-                int offset = 0;
-                for (int i = 0; i < totalPixels; i++)
-                {
-                    byte b = image[offset];
-                    byte g = image[offset + 1];
-                    byte r = image[offset + 2];
-
-                    histogram[rBins[r]]++;
-                    histogram[gBins[g]]++;
-                    histogram[bBins[b]]++;
-
-                    offset += 4;
                 }
-
-                for (int i = 0; i < histogram.Length; i++)
-                {
-                    histogram[i] /= totalPixels;
-                }
-
-                return histogram;
             }
         }
-
-        void CompareFramesAndCalcScene(
-            BlockingCollection<FrameData> inputQueue,
-            BlockingCollection<FrameData> outputQueue,
-            double threshold,
-            CancellationToken token)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            int currentScene = 1;
-            FrameData previousFrame = inputQueue.Take(token);
-            previousFrame.SceneIndex = currentScene;
-            outputQueue.Add(previousFrame, token);
-
-            foreach (var frameData in inputQueue.GetConsumingEnumerable(token))
-            {
-                double distance = ComputeDistance(previousFrame.histogram, frameData.histogram);
-                if (distance > threshold)
-                    currentScene++;
-                frameData.SceneIndex = currentScene;
-                frameData.Dis = distance;
-                outputQueue.Add(frameData, token);
-                previousFrame = frameData;
-            }
-
-            static double ComputeDistance(double[] prev, double[] cur)
-            {
-                double res = 0;
-                for (int i = 0; i < prev.Length; i++)
-                {
-                    res += Math.Abs(prev[i] - cur[i]);
-                }
-                return res;
-            }
+            Console.WriteLine(ex.ToString());
         }
 
-        void AnnotateFrame(
-            BlockingCollection<FrameData> inputQueue,
-            BlockingCollection<FrameData> outputQueue,
-            CancellationToken token)
-        {
-            var paint = new SKPaint
-            {
-                Color = SKColors.Red,
-                IsAntialias = true
-            };
-            var font = new SKFont
-            {
-                Size = 40
-            };
 
-            foreach (var frameData in inputQueue.GetConsumingEnumerable(token))
-            {
-                using var canvas = new SKCanvas(frameData.Image);
-                canvas.DrawText($"Scene: {frameData.SceneIndex}, Dis: {frameData.Dis:F3}", 40, 60, font, paint);
-                
+        //var scm = new SceneCounterMultithread(monitor);
 
-                outputQueue.Add(frameData, token);
-            }
-        }
+        //try
+        //{
+        //    foreach (var filename in settings.fileNames)
+        //    {
+        //        string tInput = settings.inputPath + filename, name = ForChar(filename, '.'), tOutput = $"{settings.outPath + name}";
+        //        Directory.CreateDirectory(tOutput);
 
-        void SaveFrames(
-            BlockingCollection<FrameData> inputQueue,
-            string outputPath,
-            int fps,
-            Size frameSize,
-            SkBitmapPool pool,
-            CancellationToken token)
-        {
-            var settings = new VideoEncoderSettings(
-                frameSize.Width,
-                frameSize.Height,
-                fps,
-                VideoCodec.H264);
-            using var outputFile = MediaBuilder
-                .CreateContainer(outputPath)
-                .WithVideo(settings)
-                .Create();
+        //        foreach (var t in settings.threadNums)
+        //        {
+        //            foreach (var d in settings.durations)
+        //            {
+        //                for (int i = 0; i < settings.testRepeats; i++)
+        //                {
+        //                    await Task.Run(async () =>
+        //                    {
+        //                        AffinityHelper.SetActiveCores(t);
+        //                        await Task.Yield();
+        //                        await scm.Run($"d{d:D3}_t{t:D2}_{name}", tInput, tOutput + "\\out.mp4", settings.n, settings.threshold, settings.startOffsetInSeconds, d, cts);
+        //                    }, cts.Token);
+        //                }
+        //            }
+        //        }
+        //    }
+        //}
+        //catch (OperationCanceledException) { }
+        //catch (Exception ex)
+        //{
+        //    Console.WriteLine(ex.ToString());
+        //}
 
-            foreach (var frame in inputQueue.GetConsumingEnumerable(token))
-            {
-                var modifiedImage = new ImageData(
-                    frame.Image.GetPixelSpan(),
-                    ImagePixelFormat.Bgra32,
-                    frame.Image.Width,
-                    frame.Image.Height);
+        await Task.Delay(500);
 
-                outputFile.Video.AddFrame(modifiedImage);
-                pool.Return(frame.Image);
-            }
-        }
+        monitor.SaveProgressTimes($"D:\\pvv_lb1_data\\monitoring\\{DateTime.Now:yyyy-MM-dd HH.mm.ss}.txt");
     }
-}
-
-class FrameData
-{
-    public int Index { get; set; }
-    public required SKBitmap Image { get; set; }
-    public double[] histogram;
-    public int SceneIndex { get; set; }
-    public double Dis { get; set; }
 }

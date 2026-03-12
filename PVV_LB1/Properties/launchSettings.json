@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "PVV_LB1": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "DOTNET_TieredCompilation": "0"
+      }
+    }
+  }
+}
