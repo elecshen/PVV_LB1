@@ -11,10 +11,11 @@ namespace PVV_LB1.ConsoleMonitor
         private Task? _updateTask;
         private int _lastLineCount = 0;
 
-        public LoadAndProgressMonitor(TimeSpan updateInterval = default)
+        public LoadAndProgressMonitor(TimeSpan updateInterval = default, bool showInConsole = true)
         {
-            _updateInterval = updateInterval == default ? TimeSpan.FromSeconds(1) : updateInterval;
-            StartUpdateLoop();
+            _updateInterval = updateInterval == default ? TimeSpan.FromSeconds(200) : updateInterval;
+            if (showInConsole)
+                StartUpdateLoop();
         }
 
         public SourceGroup GetGroup(string name)
@@ -36,8 +37,14 @@ namespace PVV_LB1.ConsoleMonitor
                 {
                     while (!_cts.IsCancellationRequested)
                     {
-                        Draw();
-                        await Task.Delay(_updateInterval, _cts.Token);
+                        try
+                        {
+                            Draw();
+                        }
+                        finally
+                        {
+                            await Task.Delay(_updateInterval, _cts.Token);
+                        }
                     }
                 }
                 catch (OperationCanceledException) { }
@@ -55,7 +62,7 @@ namespace PVV_LB1.ConsoleMonitor
             int width = Math.Max(40, Console.WindowWidth - 4);
             int lineCount = 0;
 
-            foreach (var group in _groups)
+            foreach (var group in _groups.TakeLast(4))
             {
                 sb.AppendLine($"== {group.Name} ==".PadRight(width, '='));
                 lineCount++;
