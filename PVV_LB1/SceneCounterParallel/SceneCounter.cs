@@ -112,8 +112,9 @@ namespace PVV_LB1.SceneCounterParallel
                 SceneCounterParallelCore.CompareFrames(frameVecs, opt.Threshold);
 
                 #region Rewrite video
-                if (!Directory.Exists(chunkFolder))
-                    Directory.CreateDirectory(chunkFolder);
+                if (Directory.Exists(chunkFolder))
+                    Directory.Delete(chunkFolder, true);
+                Directory.CreateDirectory(chunkFolder);
 
                 var rewriteProgress = new ProgressSource($"Rewrite progress");
                 rewriteProgress.ProgressModule.SetTarget(readOpt.FramesToRead);
@@ -155,6 +156,8 @@ namespace PVV_LB1.SceneCounterParallel
             finally
             {
                 monitorGroup.CleanupTemporarySources();
+                if (Directory.Exists(chunkFolder))
+                    Directory.Delete(chunkFolder, true);
 
                 progress.ProgressModule.StopTiming();
             }

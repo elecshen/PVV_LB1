@@ -7,7 +7,7 @@ namespace PVV_LB1.SceneCounterParallel.Options
     {
         public RewriteWorketOptions(ReadWorkerOptions opt, string folderPath, int i) : base(i, opt)
         {
-            OutputPath = folderPath + $"\\chunk{i}.mp4";
+            OutputPath = folderPath + $"\\chunk{i:D2}.mp4";
             EncoderSettings = new(
                 FrameSize.Width,
                 FrameSize.Height,

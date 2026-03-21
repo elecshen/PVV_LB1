@@ -25,10 +25,10 @@ internal partial class Program
             10, // n
             0.3, // threshold
             [/*"2160p.webm", "1440p.webm", "1080p.mp4", "720p.mp4" *//*"2160p_8bit.mp4",*/ "1440p_8bit.mp4", "1080p_8bit.mp4", "720p_8bit.mp4"],
-            [..Enumerable.Sequence(8, 8, 1)],
+            [..Enumerable.Sequence(8, 8, 8)],
             [(4, 8), (5, 7), (6, 6)],
-            [/*30, */60/*, 120*/],
-            1, // repeats
+            [30, 60, 120],
+            5, // repeats
             TimeSpan.FromSeconds(10)
         );
 
@@ -52,13 +52,16 @@ internal partial class Program
                 foreach (var t in s.ThreadNums)
                 {
                     AffinityHelper.SetActiveCores(t);
-                    for (int i = 0; i < settings.TestRepeats; i++)
+                    foreach (var d in s.Durations)
                     {
-                        token.ThrowIfCancellationRequested();
+                        for (int i = 0; i < settings.TestRepeats; i++)
+                        {
+                            token.ThrowIfCancellationRequested();
 
-                        await scp.Run($"chunked_t{t}_{name}", scOpt with { InputPath = tInput, OutputPath = tOutput, TNum = t }, token);
+                            await scp.Run($"chunked_r{i}_d{d:D3}_t{t:D2}_{name}", scOpt with { InputPath = tInput, OutputPath = tOutput, TNum = t, TimeRangeInSeconds = d }, token);
+                            saveMetrics();
+                        }
                     }
-                    saveMetrics();
                 }
             }
         });
