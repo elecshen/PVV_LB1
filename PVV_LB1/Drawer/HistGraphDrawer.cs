@@ -1,8 +1,9 @@
 ﻿using SkiaSharp;
+using System.Drawing;
 
 namespace PVV_LB1.Drawer
 {
-    internal sealed class HistGraphDrawer(int n, DrawerOptions options) : GraphDrawer(ComputeDataWidth(n), options)
+    internal sealed class HistGraphDrawer(Size frameSize, int n, DrawerOptions options) : GraphDrawer(frameSize, ComputeDataWidth(n), options)
     {
         private const float barWidth = 20f;
         private const float barSpacing = 4f;

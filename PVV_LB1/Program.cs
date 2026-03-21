@@ -1,6 +1,7 @@
 ﻿using FFMediaToolkit;
 using FFMediaToolkit.Decoding;
 using PVV_LB1;
+using PVV_LB1.Drawer;
 using PVV_LB1.Monitoring;
 using PVV_LB1.SceneCounterParallel;
 using PVV_LB1.SceneCounterParallel.Options;
@@ -33,9 +34,18 @@ internal partial class Program
 
         await TestSCParallelWithMonitoring(settings, async (s, scp, token, saveMetrics) =>
         {
+            var textDOpt = new DrawerOptions() { Anchor = DrawerAnchor.TopRight };
+            var histDOpt = new DrawerOptions() { Anchor = DrawerAnchor.TopRight };
+            var scOpt = new SceneCounterOptions("", "", s.StartOffset, s.Durations[0], s.N, 0, s.Threshold)
+            {
+                TextDrawerOpt = textDOpt,
+                HistDrawerOpt = histDOpt
+            };
+
+
             foreach (var filename in settings.FileNames)
             {
-                string tInput = settings.InputPath + filename, name = Utils.ForChar(filename, '.');
+                string tInput = settings.InputPath + filename, name = Utils.ForChar(filename, '.'), tOutput = settings.OutPath + $"\\{name}\\out.mp4";
 
                 foreach (var t in s.ThreadNums)
                 {
@@ -44,67 +54,14 @@ internal partial class Program
                     {
                         token.ThrowIfCancellationRequested();
 
-                        await scp.RunDChunckedTest($"opt_t{t}_{name}", new SceneCounterOptions(tInput, "", s.StartOffset, s.Durations[0], s.N, t), token);
+                        await scp.RunThreadedTest($"opt_t{t}_{name}", scOpt with { InputPath = tInput, OutputPath = tOutput, TNum = t }, token);
                     }
                     saveMetrics();
                 }
             }
         });
-
-        //await TestSCParallelWithMonitoring(settings, async (s, scp, token, saveMetrics) =>
-        //{
-        //    foreach (var filename in settings.FileNames)
-        //    {
-        //        string tInput = settings.InputPath + filename, name = Utils.ForChar(filename, '.');
-
-        //        foreach (var t in s.ThreadNums)
-        //        {
-        //            int tr = SetThreadDistribution(t, 0), tp = SetThreadDistribution(t, 1);
-
-        //            AffinityHelper.SetActiveCores(tr + tp);
-        //            for (int i = 0; i < settings.TestRepeats; i++)
-        //            {
-        //                token.ThrowIfCancellationRequested();
-
-        //                await scp.RunThreadedTest($"tr{tr}_tp{tp}_{name}", tInput, s.StartOffset, s.Durations[0], s.N, tr, tp, token);
-        //            }
-        //            saveMetrics();
-        //        }
-        //    }
-        //});
-
-        //await TestSCParallelWithMonitoring(settings, async (s, scp, token, saveMetrics) =>
-        //{
-        //    foreach (var filename in settings.FileNames)
-        //    {
-        //        string tInput = settings.InputPath + filename, name = Utils.ForChar(filename, '.');
-
-        //        for (int t = 2; t <= 16; t++)
-        //        {
-        //            foreach (var (tr, tp) in Utils.FindPairs(t, 0.5, 2))
-        //            {
-        //                AffinityHelper.SetActiveCores(tr + tp);
-        //                for (int i = 0; i < settings.TestRepeats; i++)
-        //                {
-        //                    token.ThrowIfCancellationRequested();
-
-        //                    await scp.RunThreadedTest($"tr{tr}_tp{tp}_{name}", tInput, s.StartOffset, 60, s.N, tr, tp, token);
-        //                }
-        //                saveMetrics();
-        //            }
-        //        }
-        //    }
-        //});
     }
-    private static int SetThreadDistribution(int tNum, int type)
-    {
-        return type switch
-        {
-            0 => (int)Math.Ceiling(tNum / 2.0),
-            1 => tNum - (int)Math.Ceiling(tNum / 2.0),
-            _ => throw new NotImplementedException(),
-        };
-    }
+
     private static void PrintVideoInfo(TestRunSettings settings)
     {
         foreach (var filename in settings.FileNames)

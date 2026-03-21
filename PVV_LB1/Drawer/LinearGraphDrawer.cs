@@ -1,8 +1,9 @@
 ﻿using SkiaSharp;
+using System.Drawing;
 
 namespace PVV_LB1.Drawer
 {
-    internal sealed class LinearGraphDrawer(int totalFrames, float threshold, DrawerOptions options) : GraphDrawer(ComputeDataWidth(totalFrames), options)
+    internal sealed class LinearGraphDrawer(Size frameSize, int totalFrames, float threshold, DrawerOptions options) : GraphDrawer(frameSize, ComputeDataWidth(totalFrames), options)
     {
         private const int pointsToShow = 500;
         private readonly double[] values = new double[totalFrames];

@@ -67,9 +67,9 @@ namespace PVV_LB1.SceneCounterParallel
             var monitorGroup = monitor.GetOrCreateGroup(name);
             var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
-            monitorGroup.AddSource(new MultiLoadSource($"CPU", new CpuMultiLoadAdapter(opt.TNum)), true);
+            monitorGroup.AddSource(new MultiLoadSource($"CPU", new CpuMultiLoadAdapter(opt.TNum)), false);
 
-            var progress = new ProgressSource($"Progress opt");
+            var progress = new ProgressSource($"Scan progress");
             monitorGroup.AddSource(progress);
             progress.ProgressModule.StartTiming();
 
@@ -103,12 +103,12 @@ namespace PVV_LB1.SceneCounterParallel
                         cts);
                 }).ToArray();
 
-                double[][] outHist = new double[readOpt.FramesToRead][];
+                var frameVecs = new FrameMetaData[readOpt.FramesToRead];
                 var procOpt = new ProcWorkerOptions(opt, frameSize);
 
                 var processorTasks = Enumerable.Range(0, opt.ProcThreadNum).Select(i =>
                     Utils.WrapTask(
-                        () => SceneCounterParallelCore.ProcessorWorker(frameChannel.Reader, outHist, procOpt, progress, cts.Token),
+                        () => SceneCounterParallelCore.ProcessorWorker(frameChannel.Reader, frameVecs, procOpt, progress, cts.Token),
                         $"proc {i}",
                         cts)
                 ).ToArray();
@@ -118,86 +118,38 @@ namespace PVV_LB1.SceneCounterParallel
                 frameChannel.Writer.Complete();
 
                 await Task.WhenAll(processorTasks);
-            }
-            catch (OperationCanceledException) { }
-            finally
-            {
+
                 monitorGroup.CleanupTemporarySources();
 
-                progress.ProgressModule.StopTiming();
-            }
-        }
+                var compProgress = new ProgressSource($"Compare progress");
+                compProgress.ProgressModule.SetTarget(readOpt.FramesToRead);
+                monitorGroup.AddSource(compProgress);
 
-        public async Task RunDChunckedTest(string name, SceneCounterOptions opt, CancellationToken ct)
-        {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var monitorGroup = monitor.GetOrCreateGroup(name);
+                SceneCounterParallelCore.CompareFrames(frameVecs, opt.Threshold, compProgress);
 
-            monitorGroup.AddSource(new MultiLoadSource($"CPU", new CpuMultiLoadAdapter(opt.TNum)), true);
+                var folder = Path.ChangeExtension(opt.OutputPath, null);
+                if (!Directory.Exists(folder))
+                    Directory.CreateDirectory(folder);
 
-            var progress = new ProgressSource($"Progress DChunked");
-            monitorGroup.AddSource(progress);
-            progress.ProgressModule.StartTiming();
-
-            try
-            {
-                var (frameCount, frameSize, fps) = GetVideoInfo(opt.InputPath);
-                var readOpt = new ReadWorkerOptions(opt, frameCount, frameSize, fps);
-                progress.ProgressModule.SetTarget(readOpt.FramesToRead);
-
-                var chunkChannel = Channel.CreateUnbounded<(TimeSpan, int, int)>(new UnboundedChannelOptions()
+                await Task.WhenAll(Enumerable.Range(0, opt.TNum).Select(i =>
                 {
-                    SingleWriter = true,
-                    SingleReader = false
-                });
-                var chunkSize = 250;
-                for (var i = 0; i < readOpt.FramesToRead; i += chunkSize)
-                {
-                    var startFrame = i;
-                    var endFrame = Math.Min(startFrame + chunkSize, readOpt.FramesToRead);
-                    await chunkChannel.Writer.WriteAsync((TimeSpan.FromSeconds((readOpt.StartFrameOffset + startFrame) / fps), startFrame, endFrame), cts.Token);
-                }
-                chunkChannel.Writer.Complete();
+                    var rewOpt = new RewriteWorketOptions(readOpt, folder, i);
 
-                var frameChannel = Channel.CreateBounded<(int FrameIndex, byte[] Pixels)>(
-                    new BoundedChannelOptions(100)
-                    {
-                        FullMode = BoundedChannelFullMode.Wait,
-                        SingleWriter = false,
-                        SingleReader = false
-                    });
-
-                var readerTasks = Enumerable.Range(0, opt.ReadThreadNum).Select(i =>
-                {
-                    var readProgress = new ProgressSource($"Reader {i}");
+                    var readProgress = new ProgressSource($"Rewriter {i}");
+                    readProgress.ProgressModule.SetTarget(rewOpt.ChunkEndFrame - rewOpt.ChunkStartFrame);
                     monitorGroup.AddSource(readProgress, true);
 
                     return Utils.WrapTask(
-                        () => SceneCounterParallelCore.DChunkedReaderWorker(chunkChannel.Reader, frameChannel.Writer, readOpt, readProgress, cts.Token),
-                        $"read {i}",
+                        () => SceneCounterParallelCore.RewriteWorker(frameVecs, rewOpt, progress, cts.Token),
+                        $"rewrite {i}",
                         cts);
-                }).ToArray();
-
-                double[][] outHist = new double[readOpt.FramesToRead][];
-                var procOpt = new ProcWorkerOptions(opt, frameSize);
-
-                var processorTasks = Enumerable.Range(0, opt.ProcThreadNum).Select(i =>
-                    Utils.WrapTask(
-                        () => SceneCounterParallelCore.ProcessorWorker(frameChannel.Reader, outHist, procOpt, progress, cts.Token),
-                        $"proc {i}",
-                        cts)
-                ).ToArray();
-
-                await Task.WhenAll(readerTasks);
-
-                frameChannel.Writer.Complete();
-
-                await Task.WhenAll(processorTasks);
+                }));
             }
             catch (OperationCanceledException) { }
             finally
             {
                 monitorGroup.CleanupTemporarySources();
+
                 progress.ProgressModule.StopTiming();
             }
         }

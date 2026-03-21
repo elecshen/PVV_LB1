@@ -1,4 +1,6 @@
-﻿namespace PVV_LB1.SceneCounterParallel.Options
+﻿using PVV_LB1.Drawer;
+
+namespace PVV_LB1.SceneCounterParallel.Options
 {
     internal record class SceneCounterOptions(
         string InputPath,
@@ -6,7 +8,8 @@
         TimeSpan StartOffset,
         int TimeRangeInSeconds,
         int N,
-        int TNum)
+        int TNum,
+        double Threshold)
     {
         private static int SetThreadDistribution(int tNum, int type)
         {
@@ -20,5 +23,9 @@
 
         public int ReadThreadNum { get; } = SetThreadDistribution(TNum, 0);
         public int ProcThreadNum { get; } = SetThreadDistribution(TNum, 1);
+
+        public required DrawerOptions TextDrawerOpt { get; init; }
+        public DrawerOptions? HistDrawerOpt { get; init; } = null;
+        public DrawerOptions? LinearDrawerOpt { get; init; } = null;
     }
 }

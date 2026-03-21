@@ -5,7 +5,7 @@
         public OneChunkReadWorkerOptions(ReadWorkerOptions opt, int readerNum)
             : base(opt)
         {
-            ChunkSize = (FramesToRead + readThreadNum - 1) / readThreadNum;
+            ChunkSize = (FramesToRead + baseOpt.ReadThreadNum - 1) / baseOpt.ReadThreadNum;
             ChunkStartFrame = readerNum * ChunkSize;
             ChunkEndFrame = Math.Min(ChunkStartFrame + ChunkSize, FramesToRead);
             ChunkStartTS = TimeSpan.FromSeconds((StartFrameOffset + ChunkStartFrame) / Fps);

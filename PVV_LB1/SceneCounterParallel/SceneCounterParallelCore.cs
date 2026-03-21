@@ -1,60 +1,14 @@
 ﻿using FFMediaToolkit.Decoding;
-using FFMediaToolkit.Graphics;
+using FFMediaToolkit.Encoding;
 using PVV_LB1.Monitoring.Source;
 using PVV_LB1.SceneCounterParallel.Options;
+using SkiaSharp;
 using System.Buffers;
 using System.Threading.Channels;
 namespace PVV_LB1.SceneCounterParallel
 {
     internal class SceneCounterParallelCore
     {
-        public static async Task DChunkedReaderWorker(
-            ChannelReader<(TimeSpan startTS, int startFrame, int endFrame)> reader,
-            ChannelWriter<(int, byte[])> writer,
-            ReadWorkerOptions opt,
-            ProgressSource progress,
-            CancellationToken ct)
-        {
-            progress.ProgressModule.StartTiming();
-
-            using var file = MediaFile.Open(opt.InputPath, new MediaOptions
-            {
-                StreamsToLoad = MediaMode.Video,
-                VideoPixelFormat = opt.PixelFormat
-            });
-
-            var bufferSize = opt.BufferSize;
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
-            try
-            {
-                while (await reader.WaitToReadAsync(ct))
-                {
-                    while (reader.TryRead(out var item))
-                    {
-                        var (startTS, currentFrame, endFrame) = item;
-
-                        if (!file.Video.TryGetFrame(startTS, buffer.AsSpan(0, bufferSize))) return;
-
-                        do
-                        {
-                            if (ct.IsCancellationRequested) return;
-
-                            await writer.WriteAsync((currentFrame, buffer), ct);
-                            buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
-
-                            currentFrame++;
-                            progress.ProgressModule.Increment();
-                        } while (currentFrame < endFrame && file.Video.TryGetNextFrame(buffer.AsSpan(0, bufferSize)));
-                    }
-                }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer);
-                progress.ProgressModule.StopTiming();
-            }
-        }
-
         public static async Task ReaderWorker(
             ChannelWriter<(int, byte[])> writer,
             OneChunkReadWorkerOptions opt,
@@ -97,7 +51,7 @@ namespace PVV_LB1.SceneCounterParallel
 
         public static async Task ProcessorWorker(
             ChannelReader<(int FrameIndex, byte[] Pixels)> reader,
-            double[][] outHist,
+            FrameMetaData[] frameVecs,
             ProcWorkerOptions opt,
             ProgressSource progress,
             CancellationToken ct)
@@ -112,7 +66,7 @@ namespace PVV_LB1.SceneCounterParallel
                 {
                     var (frameIndex, pixels) = item;
 
-                    int[] histogram = new int[256];
+                    int[] vector = new int[256];
 
                     unsafe
                     {
@@ -124,19 +78,100 @@ namespace PVV_LB1.SceneCounterParallel
                                 byte g = p[i + 1];
                                 byte r = p[i + 2];
 
-                                histogram[binMap.R[r]]++;
-                                histogram[binMap.G[g]]++;
-                                histogram[binMap.B[b]]++;
+                                vector[binMap.R[r]]++;
+                                vector[binMap.G[g]]++;
+                                vector[binMap.B[b]]++;
                             }
                         }
                     }
 
-                    outHist[frameIndex] = [.. histogram.Select(h => (double)h / pixelTotal)];
+                    frameVecs[frameIndex] = new([.. vector.Select(h => (double)h / pixelTotal)]);
 
                     progress.ProgressModule.Increment();
 
                     ArrayPool<byte>.Shared.Return(pixels);
                 }
+            }
+        }
+
+        public static void CompareFrames(FrameMetaData[] frameVecs, double threshold, ProgressSource progress)
+        {
+            progress.ProgressModule.StartTiming();
+
+            try
+            {
+                int currentScene = 1;
+                frameVecs[0].SceneIndex = currentScene;
+                for (int i = 1; i < frameVecs.Length; i++)
+                {
+                    double distance = ComputeDistance(frameVecs[i - 1].Vector, frameVecs[i].Vector);
+                    if (distance > threshold)
+                        currentScene++;
+                    frameVecs[i].SceneIndex = currentScene;
+                    frameVecs[i].Distance = distance;
+
+                    progress.ProgressModule.Increment();
+                }
+            }
+            finally
+            {
+                progress.ProgressModule.StopTiming();
+            }
+
+            static double ComputeDistance(double[] prev, double[] cur)
+            {
+                double res = 0;
+                for (int i = 0; i < prev.Length; i++)
+                {
+                    res += Math.Abs(prev[i] - cur[i]);
+                }
+                return res;
+            }
+        }
+
+        public static void RewriteWorker(
+            FrameMetaData[] frameVecs,
+            RewriteWorketOptions opt,
+            ProgressSource progress,
+            CancellationToken ct)
+        {
+            progress.ProgressModule.StartTiming();
+
+            using var file = MediaFile.Open(opt.InputPath, new MediaOptions
+            {
+                StreamsToLoad = MediaMode.Video,
+                VideoPixelFormat = opt.PixelFormat
+            });
+
+            using var outputFile = MediaBuilder
+                .CreateContainer(opt.OutputPath)
+                .WithVideo(opt.EncoderSettings)
+                .Create();
+
+            using var bitmap = new SKBitmap(opt.FrameSize.Width, opt.FrameSize.Height);
+            using var canvas = new SKCanvas(bitmap);
+            try
+            {
+                if (!file.Video.TryGetFrame(opt.ChunkStartTS, bitmap.GetPixelSpan())) return;
+
+                int currentFrame = opt.ChunkStartFrame;
+                int endFrame = opt.ChunkEndFrame;
+                do
+                {
+                    if (ct.IsCancellationRequested) return;
+
+                    opt.TextDrawer.Draw(canvas, frameVecs[currentFrame].SceneIndex, frameVecs[currentFrame].Distance);
+                    opt.HistDrawer?.Draw(canvas, frameVecs[currentFrame].Vector);
+
+                    outputFile.Video.AddFrame(new(bitmap.GetPixelSpan(), opt.PixelFormat, opt.FrameSize));
+
+                    currentFrame++;
+                    progress.ProgressModule.Increment();
+                } while (currentFrame < endFrame && file.Video.TryGetNextFrame(bitmap.GetPixelSpan()));
+            }
+            finally
+            {
+                progress.ProgressModule.StopTiming();
             }
         }
     }

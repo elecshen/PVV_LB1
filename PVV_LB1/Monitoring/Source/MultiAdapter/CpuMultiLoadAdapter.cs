@@ -1,9 +1,5 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Diagnostics.Metrics;
+﻿using System.Diagnostics;
 using System.Runtime.Versioning;
-using System.Text;
 
 namespace PVV_LB1.Monitoring.Source.MultiAdapter
 {

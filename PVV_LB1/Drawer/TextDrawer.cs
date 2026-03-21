@@ -1,8 +1,9 @@
 ﻿using SkiaSharp;
+using System.Drawing;
 
 namespace PVV_LB1.Drawer
 {
-    internal class TextDrawer(DrawerOptions options) : Drawer(options)
+    internal class TextDrawer(Size frameSize, DrawerOptions options) : Drawer(frameSize, options)
     {
         static readonly SKPaint paint = new() { Color = SKColors.Red, IsAntialias = true };
         static readonly SKFont font = new() { Size = 40 };
@@ -38,7 +39,7 @@ namespace PVV_LB1.Drawer
         }
     }
 
-    internal class SceneTextDrawer(DrawerOptions options) : TextDrawer(options)
+    internal class SceneTextDrawer(Size frameSize, DrawerOptions options) : TextDrawer(frameSize, options)
     {
         public void Draw(SKCanvas canvas, int sceneIdx, double dis)
         {

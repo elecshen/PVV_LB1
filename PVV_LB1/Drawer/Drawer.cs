@@ -21,15 +21,14 @@ namespace PVV_LB1.Drawer
         } = 1;
         public float XMargin { get; init; } = 50f;
         public float YMargin { get; init; } = 50f;
-        public required Size FrameSize { get; set; }
     }
 
-    internal abstract class Drawer(DrawerOptions options)
+    internal abstract class Drawer(Size frameSize, DrawerOptions options)
     {
         protected readonly DrawerAnchor anchor = options.Anchor;
         protected readonly int size = options.Size;
         protected readonly float xMargin = options.XMargin;
         protected readonly float yMargin = options.YMargin;
-        protected readonly Size frameSize = options.FrameSize;
+        protected readonly Size frameSize = frameSize;
     }
 }

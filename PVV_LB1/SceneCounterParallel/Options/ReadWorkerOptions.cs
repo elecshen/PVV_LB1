@@ -5,12 +5,11 @@ namespace PVV_LB1.SceneCounterParallel.Options
 {
     internal record class ReadWorkerOptions : ScanStepOptionsBase
     {
-
-        protected int readThreadNum;
+        protected SceneCounterOptions baseOpt;
 
         public ReadWorkerOptions(SceneCounterOptions scOpt, int frameCount, Size frameSize, int fps) : base(frameSize)
         {
-            readThreadNum = scOpt.ReadThreadNum;
+            baseOpt = scOpt;
 
             InputPath = scOpt.InputPath;
             StartOffset = scOpt.StartOffset;

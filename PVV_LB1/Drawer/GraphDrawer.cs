@@ -1,4 +1,5 @@
 ﻿using SkiaSharp;
+using System.Drawing;
 
 namespace PVV_LB1.Drawer
 {
@@ -58,7 +59,7 @@ namespace PVV_LB1.Drawer
             yMarkerWidth = yTicks.Max((v) => v.TextWidth) + yMarkerRightMargin;
         }
 
-        protected GraphDrawer(float dataWidth, DrawerOptions options) : base(options)
+        protected GraphDrawer(Size frameSize, float dataWidth, DrawerOptions options) : base(frameSize, options)
         {
             this.dataWidth = dataWidth;
             plotWidth = dataWidth + yMarkerWidth + leftMargin + rightMargin;
