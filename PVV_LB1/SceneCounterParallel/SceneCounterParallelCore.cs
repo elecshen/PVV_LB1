@@ -1,9 +1,10 @@
 ﻿using FFMediaToolkit.Decoding;
 using FFMediaToolkit.Encoding;
-using PVV_LB1.Monitoring.Source;
+using PVV_LB1.Monitoring;
 using PVV_LB1.SceneCounterParallel.Options;
 using SkiaSharp;
 using System.Buffers;
+using System.Diagnostics;
 using System.Threading.Channels;
 namespace PVV_LB1.SceneCounterParallel
 {
@@ -12,10 +13,10 @@ namespace PVV_LB1.SceneCounterParallel
         public static async Task ReaderWorker(
             ChannelWriter<(int, byte[])> writer,
             OneChunkReadWorkerOptions opt,
-            ProgressSource progress,
+            ProgressControls progress,
             CancellationToken ct)
         {
-            progress.ProgressModule.StartTiming();
+            progress.Start();
 
             using var file = MediaFile.Open(opt.InputPath, new MediaOptions
             {
@@ -39,13 +40,13 @@ namespace PVV_LB1.SceneCounterParallel
                     buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
 
                     currentFrame++;
-                    progress.ProgressModule.Increment();
+                    progress.Increment();
                 } while (currentFrame < endFrame && file.Video.TryGetNextFrame(buffer.AsSpan(0, bufferSize)));
             }
             finally
             {
                 ArrayPool<byte>.Shared.Return(buffer);
-                progress.ProgressModule.StopTiming();
+                progress.Stop();
             }
         }
 
@@ -53,69 +54,67 @@ namespace PVV_LB1.SceneCounterParallel
             ChannelReader<(int FrameIndex, byte[] Pixels)> reader,
             FrameMetaData[] frameVecs,
             ProcWorkerOptions opt,
-            ProgressSource progress,
+            ProgressControls progress,
             CancellationToken ct)
         {
+            progress.Start();
+
             var bufferSize = opt.BufferSize;
             var binMap = opt.BinMap;
             var pixelTotal = opt.PixelTotal;
 
-            while (await reader.WaitToReadAsync(ct))
-            {
-                while (reader.TryRead(out var item))
-                {
-                    var (frameIndex, pixels) = item;
-
-                    int[] vector = new int[256];
-
-                    unsafe
-                    {
-                        fixed (byte* p = pixels)
-                        {
-                            for (int i = 0; i < bufferSize; i += 3)
-                            {
-                                byte b = p[i];
-                                byte g = p[i + 1];
-                                byte r = p[i + 2];
-
-                                vector[binMap.R[r]]++;
-                                vector[binMap.G[g]]++;
-                                vector[binMap.B[b]]++;
-                            }
-                        }
-                    }
-
-                    frameVecs[frameIndex] = new([.. vector.Select(h => (double)h / pixelTotal)]);
-
-                    progress.ProgressModule.Increment();
-
-                    ArrayPool<byte>.Shared.Return(pixels);
-                }
-            }
-        }
-
-        public static void CompareFrames(FrameMetaData[] frameVecs, double threshold, ProgressSource progress)
-        {
-            progress.ProgressModule.StartTiming();
-
             try
             {
-                int currentScene = 1;
-                frameVecs[0].SceneIndex = currentScene;
-                for (int i = 1; i < frameVecs.Length; i++)
+                while (await reader.WaitToReadAsync(ct))
                 {
-                    double distance = ComputeDistance(frameVecs[i - 1].Vector, frameVecs[i].Vector);
-                    if (distance > threshold)
-                        currentScene++;
-                    frameVecs[i].SceneIndex = currentScene;
-                    frameVecs[i].Distance = distance;
+                    while (reader.TryRead(out var item))
+                    {
+                        var (frameIndex, pixels) = item;
 
-                    progress.ProgressModule.Increment();
+                        int[] vector = new int[256];
+
+                        unsafe
+                        {
+                            fixed (byte* p = pixels)
+                            {
+                                for (int i = 0; i < bufferSize; i += 3)
+                                {
+                                    byte b = p[i];
+                                    byte g = p[i + 1];
+                                    byte r = p[i + 2];
+
+                                    vector[binMap.R[r]]++;
+                                    vector[binMap.G[g]]++;
+                                    vector[binMap.B[b]]++;
+                                }
+                            }
+                        }
+
+                        frameVecs[frameIndex] = new([.. vector.Select(h => (double)h / pixelTotal)]);
+
+                        progress.Increment();
+
+                        ArrayPool<byte>.Shared.Return(pixels);
+                    }
                 }
             }
             finally
             {
-                progress.ProgressModule.StopTiming();
+                progress.Stop();
+            }
+        }
+
+        public static void CompareFrames(FrameMetaData[] frameVecs, double threshold)
+        {
+            int currentScene = 1;
+            frameVecs[0].SceneIndex = currentScene;
+            for (int i = 1; i < frameVecs.Length; i++)
+            {
+                double distance = ComputeDistance(frameVecs[i - 1].Vector, frameVecs[i].Vector);
+                if (distance > threshold)
+                    currentScene++;
+                frameVecs[i].SceneIndex = currentScene;
+                frameVecs[i].Distance = distance;
             }
 
             static double ComputeDistance(double[] prev, double[] cur)
@@ -132,26 +131,26 @@ namespace PVV_LB1.SceneCounterParallel
         public static void RewriteWorker(
             FrameMetaData[] frameVecs,
             RewriteWorketOptions opt,
-            ProgressSource progress,
+            ProgressControls progress,
             CancellationToken ct)
         {
-            progress.ProgressModule.StartTiming();
+            progress.Start();
 
-            using var file = MediaFile.Open(opt.InputPath, new MediaOptions
-            {
-                StreamsToLoad = MediaMode.Video,
-                VideoPixelFormat = opt.PixelFormat
-            });
-
-            using var outputFile = MediaBuilder
-                .CreateContainer(opt.OutputPath)
-                .WithVideo(opt.EncoderSettings)
-                .Create();
-
-            using var bitmap = new SKBitmap(opt.FrameSize.Width, opt.FrameSize.Height);
-            using var canvas = new SKCanvas(bitmap);
             try
             {
+                using var file = MediaFile.Open(opt.InputPath, new MediaOptions
+                {
+                    StreamsToLoad = MediaMode.Video,
+                    VideoPixelFormat = opt.PixelFormat
+                });
+
+                using var outputFile = MediaBuilder
+                    .CreateContainer(opt.OutputPath)
+                    .WithVideo(opt.EncoderSettings)
+                    .Create();
+
+                using var bitmap = new SKBitmap(opt.FrameSize.Width, opt.FrameSize.Height, SKColorType.Bgra8888, SKAlphaType.Opaque);
+
                 if (!file.Video.TryGetFrame(opt.ChunkStartTS, bitmap.GetPixelSpan())) return;
 
                 int currentFrame = opt.ChunkStartFrame;
@@ -160,18 +159,80 @@ namespace PVV_LB1.SceneCounterParallel
                 {
                     if (ct.IsCancellationRequested) return;
 
+                    using var canvas = new SKCanvas(bitmap);
                     opt.TextDrawer.Draw(canvas, frameVecs[currentFrame].SceneIndex, frameVecs[currentFrame].Distance);
                     opt.HistDrawer?.Draw(canvas, frameVecs[currentFrame].Vector);
+                    opt.LinearDrawer?.Draw(canvas, frameVecs, currentFrame);
 
                     outputFile.Video.AddFrame(new(bitmap.GetPixelSpan(), opt.PixelFormat, opt.FrameSize));
 
                     currentFrame++;
-                    progress.ProgressModule.Increment();
+                    progress.Increment();
                 } while (currentFrame < endFrame && file.Video.TryGetNextFrame(bitmap.GetPixelSpan()));
             }
             finally
             {
-                progress.ProgressModule.StopTiming();
+                progress.Stop();
+            }
+        }
+
+        public static void ConcatChunks(string folder, string outPath)
+        {
+            if (!Directory.Exists(folder))
+                throw new DirectoryNotFoundException($"Папка не найдена: {folder}");
+
+            var chunkFiles = Directory
+                .GetFiles(folder)
+                .OrderBy(f => f, StringComparer.Ordinal)
+                .ToList();
+
+            if (chunkFiles.Count == 0)
+                throw new FileNotFoundException("Пустая директория c чанками");
+
+            string concatListPath = Path.Combine(folder, "concat_list.txt");
+
+            try
+            {
+                using (var writer = new StreamWriter(concatListPath))
+                {
+                    foreach (var file in chunkFiles)
+                    {
+                        string safePath = file.Replace("\\", "/").Replace("'", "'\\''");
+                        writer.WriteLine($"file '{safePath}'");
+                    }
+                }
+
+                string arguments = $"-f concat -safe 0 -i \"{concatListPath}\" -c copy -y \"{outPath}\"";
+
+                var process = new Process
+                {
+                    StartInfo = new ProcessStartInfo
+                    {
+                        FileName = "ffmpeg",
+                        Arguments = arguments,
+                        UseShellExecute = false,
+                        RedirectStandardError = true,
+                        RedirectStandardOutput = true,
+                        CreateNoWindow = true
+                    }
+                };
+
+                process.Start();
+
+                string output = process.StandardOutput.ReadToEnd();
+                string errors = process.StandardError.ReadToEnd();
+
+                process.WaitForExit();
+
+                if (process.ExitCode != 0)
+                {
+                    throw new Exception($"Ошибка ffmpeg:\n\n{errors}\n\n{(!string.IsNullOrWhiteSpace(output) ? "Вывод:\n" + output : "")}");
+                }
+            }
+            finally
+            {
+                if (File.Exists(concatListPath))
+                    try { File.Delete(concatListPath); } catch { }
             }
         }
     }

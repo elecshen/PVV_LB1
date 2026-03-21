@@ -35,6 +35,11 @@ namespace PVV_LB1.Monitoring.Source
                 _target = target;
             }
 
+            public void Increment()
+            {
+                Increment(1);
+            }
+
             public void Increment(int delta = 1)
             {
                 Interlocked.Add(ref _current, delta);

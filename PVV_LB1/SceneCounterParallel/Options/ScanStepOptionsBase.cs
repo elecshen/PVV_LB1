@@ -4,7 +4,7 @@ namespace PVV_LB1.SceneCounterParallel.Options
 {
     internal record ScanStepOptionsBase
     {
-        private const int bitPerPixel = 3;
+        private const int bitPerPixel = 4;
         public ScanStepOptionsBase(Size frameSize)
         {
             BufferSize = frameSize.Width * frameSize.Height * bitPerPixel;

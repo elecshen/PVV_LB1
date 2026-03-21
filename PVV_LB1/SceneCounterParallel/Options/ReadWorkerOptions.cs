@@ -28,6 +28,6 @@ namespace PVV_LB1.SceneCounterParallel.Options
         public int Fps { get; }
         public int FramesToRead { get; }
         public int StartFrameOffset { get; }
-        public ImagePixelFormat PixelFormat { get; } = ImagePixelFormat.Bgr24;
+        public ImagePixelFormat PixelFormat { get; } = ImagePixelFormat.Bgra32;
     }
 }

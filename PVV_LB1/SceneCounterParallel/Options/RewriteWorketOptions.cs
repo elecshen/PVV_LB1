@@ -5,7 +5,7 @@ namespace PVV_LB1.SceneCounterParallel.Options
 {
     internal record class RewriteWorketOptions : OneChunkReadWorkerOptions
     {
-        public RewriteWorketOptions(ReadWorkerOptions opt, string folderPath, int i) : base(opt, i)
+        public RewriteWorketOptions(ReadWorkerOptions opt, string folderPath, int i) : base(i, opt)
         {
             OutputPath = folderPath + $"\\chunk{i}.mp4";
             EncoderSettings = new(
@@ -15,7 +15,7 @@ namespace PVV_LB1.SceneCounterParallel.Options
                 VideoCodec.H264)
             {
                 CRF = 20,
-                EncoderPreset = EncoderPreset.VerySlow
+                //EncoderPreset = EncoderPreset.VerySlow
             };
 
             TextDrawer = new(FrameSize, baseOpt.TextDrawerOpt);

@@ -4,6 +4,7 @@
     public interface IModuleProgress
     {
         void SetTarget(int target);
+        void Increment();
         void Increment(int delta = 1);
         void StartTiming();
         void StopTiming();

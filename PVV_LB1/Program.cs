@@ -25,7 +25,7 @@ internal partial class Program
             10, // n
             0.3, // threshold
             [/*"2160p.webm", "1440p.webm", "1080p.mp4", "720p.mp4" *//*"2160p_8bit.mp4",*/ "1440p_8bit.mp4", "1080p_8bit.mp4", "720p_8bit.mp4"],
-            [..Enumerable.Sequence(2, 16, 1)],
+            [..Enumerable.Sequence(8, 8, 1)],
             [(4, 8), (5, 7), (6, 6)],
             [/*30, */60/*, 120*/],
             1, // repeats
@@ -34,12 +34,14 @@ internal partial class Program
 
         await TestSCParallelWithMonitoring(settings, async (s, scp, token, saveMetrics) =>
         {
-            var textDOpt = new DrawerOptions() { Anchor = DrawerAnchor.TopRight };
-            var histDOpt = new DrawerOptions() { Anchor = DrawerAnchor.TopRight };
+            var textDOpt = new DrawerOptions() { Anchor = DrawerAnchor.TopLeft };
+            var histDOpt = new DrawerOptions() { Anchor = DrawerAnchor.TopRight, XMargin = 10f, YMargin = 10f };
+            var linearDOpt = new DrawerOptions() { Anchor = DrawerAnchor.BottomLeft, XMargin = 10f };
             var scOpt = new SceneCounterOptions("", "", s.StartOffset, s.Durations[0], s.N, 0, s.Threshold)
             {
                 TextDrawerOpt = textDOpt,
-                HistDrawerOpt = histDOpt
+                HistDrawerOpt = histDOpt,
+                LinearDrawerOpt = linearDOpt,
             };
 
 
@@ -54,7 +56,7 @@ internal partial class Program
                     {
                         token.ThrowIfCancellationRequested();
 
-                        await scp.RunThreadedTest($"opt_t{t}_{name}", scOpt with { InputPath = tInput, OutputPath = tOutput, TNum = t }, token);
+                        await scp.Run($"chunked_t{t}_{name}", scOpt with { InputPath = tInput, OutputPath = tOutput, TNum = t }, token);
                     }
                     saveMetrics();
                 }

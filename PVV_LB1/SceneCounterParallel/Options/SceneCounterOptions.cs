@@ -11,6 +11,9 @@ namespace PVV_LB1.SceneCounterParallel.Options
         int TNum,
         double Threshold)
     {
+        private int readThreadNum = 0;
+        private int procThreadNum = 0;
+
         private static int SetThreadDistribution(int tNum, int type)
         {
             return type switch
@@ -21,9 +24,22 @@ namespace PVV_LB1.SceneCounterParallel.Options
             };
         }
 
-        public int ReadThreadNum { get; } = SetThreadDistribution(TNum, 0);
-        public int ProcThreadNum { get; } = SetThreadDistribution(TNum, 1);
-
+        public int ReadThreadNum { get
+            {
+                if (readThreadNum == 0)
+                    readThreadNum = SetThreadDistribution(TNum, 0);
+                return readThreadNum;
+            } 
+        }
+        public int ProcThreadNum
+        {
+            get
+            {
+                if (procThreadNum == 0)
+                    procThreadNum = SetThreadDistribution(TNum, 1);
+                return procThreadNum;
+            }
+        }
         public required DrawerOptions TextDrawerOpt { get; init; }
         public DrawerOptions? HistDrawerOpt { get; init; } = null;
         public DrawerOptions? LinearDrawerOpt { get; init; } = null;

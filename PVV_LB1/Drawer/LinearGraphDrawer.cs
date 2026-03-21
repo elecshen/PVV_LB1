@@ -1,4 +1,5 @@
-﻿using SkiaSharp;
+﻿using PVV_LB1.SceneCounterParallel;
+using SkiaSharp;
 using System.Drawing;
 
 namespace PVV_LB1.Drawer
@@ -6,7 +7,6 @@ namespace PVV_LB1.Drawer
     internal sealed class LinearGraphDrawer(Size frameSize, int totalFrames, float threshold, DrawerOptions options) : GraphDrawer(frameSize, ComputeDataWidth(totalFrames), options)
     {
         private const int pointsToShow = 500;
-        private readonly double[] values = new double[totalFrames];
         private readonly float threshold = threshold;
 
         private const float pointSpacing = 1f;
@@ -40,18 +40,14 @@ namespace PVV_LB1.Drawer
             }
         }
 
-        public void SetValue(int frameIndex, double value)
-        {
-            values[frameIndex] = Math.Min(1, value);
-            LastSettedValueIndex = frameIndex;
-        }
-
-        public void Draw(SKCanvas canvas)
+        public void Draw(SKCanvas canvas, FrameMetaData[] values, int lastIdx)
         {
             DrawBackground(canvas);
             DrawAxis(canvas);
             DrawThreshold(canvas);
-            DrawGraph(canvas);
+            lastIdx = Math.Min(lastIdx, values.Length - 1);
+            var firstIdx = Math.Max(0, lastIdx - pointsToShow + 1);
+            DrawGraph(canvas, values, firstIdx, lastIdx);
         }
 
         private void DrawThreshold(SKCanvas canvas)
@@ -61,20 +57,18 @@ namespace PVV_LB1.Drawer
             canvas.DrawLine(dataStartX, y, dataStartX + dataWidth, y, thresholdPaint);
         }
 
-        private void DrawGraph(SKCanvas canvas)
+        private void DrawGraph(SKCanvas canvas, FrameMetaData[]values, int fIdx, int lIdx)
         {
-            int startIndex = Math.Max(0, LastSettedValueIndex - pointsToShow + 1);
-
             using var path = new SKPath();
             float x = dataStartX;
-            float y = dataStartY + dataHeight * (1f - (float)values[startIndex]);
+            float y = dataStartY + dataHeight * (1f - (float)values[fIdx].Distance);
 
             path.MoveTo(x, y);
 
-            for (int i = startIndex + 1, shift = 1; i < LastSettedValueIndex; i++, shift++)
+            for (int i = fIdx + 1, shift = 1; i <= lIdx; i++, shift++)
             {
                 x = dataStartX + shift * pointSpacing;
-                y = dataStartY + dataHeight * (1f - (float)values[i]);
+                y = dataStartY + dataHeight * (1f - (float)values[i].Distance);
 
                 path.LineTo(x, y);
             }
