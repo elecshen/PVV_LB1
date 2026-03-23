@@ -1,74 +1,54 @@
-﻿using PVV_LB1.SceneCounterParallel;
-using SkiaSharp;
+﻿using SkiaSharp;
 using System.Drawing;
 
 namespace PVV_LB1.Drawer
 {
-    internal sealed class LinearGraphDrawer(Size frameSize, int totalFrames, float threshold, DrawerOptions options) : GraphDrawer(frameSize, ComputeDataWidth(totalFrames), options)
+    internal abstract class LinearGraphDrawerBase(Size frameSize, int totalFrames, float threshold, DrawerOptions options) : GraphDrawer(frameSize, ComputeDataWidth(totalFrames), options)
     {
-        private const int pointsToShow = 500;
-        private readonly float threshold = threshold;
+        protected const int pointsToShow = 500;
+        protected readonly float threshold = threshold;
 
-        private const float pointSpacing = 1f;
-        private const float dataLineThickness = 2f;
-        private const float thresholdThickness = 2f;
+        protected const float pointSpacing = 1f;
+        protected const float dataLineThickness = 2f;
+        protected const float thresholdThickness = 2f;
 
-        private readonly SKPaint linePaint = new()
+        protected readonly SKPaint linePaint = new()
         {
             Color = SKColors.Cyan,
             StrokeWidth = dataLineThickness,
             Style = SKPaintStyle.Stroke
         };
-        private readonly SKPaint thresholdPaint = new()
+        protected readonly SKPaint thresholdPaint = new()
         {
             Color = new SKColor(255, 165, 0, 200), // оранжевый полупрозрачный
             StrokeWidth = thresholdThickness,
             Style = SKPaintStyle.Stroke
         };
 
-        public int LastSettedValueIndex { get; private set; } = -1;
-
-        private static float ComputeDataWidth(int totalFrames)
+        protected static float ComputeDataWidth(int totalFrames)
         {
-            if (totalFrames > pointsToShow)
-            {
-                return pointsToShow * pointSpacing;
-            }
-            else
-            {
-                return totalFrames * pointSpacing;
-            }
+            return Math.Min(totalFrames, pointsToShow) * pointSpacing;
         }
 
-        public void Draw(SKCanvas canvas, FrameMetaData[] values, int lastIdx)
-        {
-            DrawBackground(canvas);
-            DrawAxis(canvas);
-            DrawThreshold(canvas);
-            lastIdx = Math.Min(lastIdx, values.Length - 1);
-            var firstIdx = Math.Max(0, lastIdx - pointsToShow + 1);
-            DrawGraph(canvas, values, firstIdx, lastIdx);
-        }
-
-        private void DrawThreshold(SKCanvas canvas)
+        protected void DrawThreshold(SKCanvas canvas)
         {
             float y = dataStartY + dataHeight * (1f - threshold);
 
             canvas.DrawLine(dataStartX, y, dataStartX + dataWidth, y, thresholdPaint);
         }
 
-        private void DrawGraph(SKCanvas canvas, FrameMetaData[]values, int fIdx, int lIdx)
+        protected void DrawGraph(SKCanvas canvas, Span<double> values)
         {
             using var path = new SKPath();
             float x = dataStartX;
-            float y = dataStartY + dataHeight * (1f - (float)values[fIdx].Distance);
+            float y = dataStartY + dataHeight * (1f - (float)values[0]);
 
             path.MoveTo(x, y);
 
-            for (int i = fIdx + 1, shift = 1; i <= lIdx; i++, shift++)
+            for (int i = 1, shift = 1; i <= values.Length; i++, shift++)
             {
                 x = dataStartX + shift * pointSpacing;
-                y = dataStartY + dataHeight * (1f - (float)values[i].Distance);
+                y = dataStartY + dataHeight * (1f - (float)values[i]);
 
                 path.LineTo(x, y);
             }
@@ -77,4 +57,37 @@ namespace PVV_LB1.Drawer
         }
     }
 
+    internal sealed class LinearGraphDrawer(Size frameSize, int totalFrames, float threshold, DrawerOptions options) : LinearGraphDrawerBase(frameSize, totalFrames, threshold, options)
+    {
+        public void Draw(SKCanvas canvas, double[] values, int currentIdx)
+        {
+            DrawBackground(canvas);
+            DrawAxis(canvas);
+            DrawThreshold(canvas);
+            var startIndex = Math.Max(0, currentIdx - pointsToShow + 1);
+            DrawGraph(canvas, values.AsSpan(startIndex, currentIdx - startIndex));
+        }
+    }
+
+    internal sealed class MemoLinearGraphDrawer(Size frameSize, int totalFrames, float threshold, DrawerOptions options) : LinearGraphDrawerBase(frameSize, totalFrames, threshold, options)
+    {
+        private readonly double[] values = new double[totalFrames];
+
+        public int LastSettedValueIndex { get; private set; } = 0;
+
+        public void SetValue(int frameIndex, double value)
+        {
+            values[frameIndex] = Math.Min(1, value);
+            LastSettedValueIndex = frameIndex;
+        }
+
+        public void Draw(SKCanvas canvas)
+        {
+            DrawBackground(canvas);
+            DrawAxis(canvas);
+            DrawThreshold(canvas);
+            int startIndex = Math.Max(0, LastSettedValueIndex - pointsToShow + 1);
+            DrawGraph(canvas, values.AsSpan(startIndex, LastSettedValueIndex - startIndex));
+        }
+    }
 }

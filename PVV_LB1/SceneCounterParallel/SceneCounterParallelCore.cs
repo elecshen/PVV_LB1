@@ -21,7 +21,8 @@ namespace PVV_LB1.SceneCounterParallel
             using var file = MediaFile.Open(opt.InputPath, new MediaOptions
             {
                 StreamsToLoad = MediaMode.Video,
-                VideoPixelFormat = opt.PixelFormat
+                VideoPixelFormat = opt.PixelFormat,
+                DecoderThreads = 8
             });
 
             var bufferSize = opt.BufferSize;
@@ -77,7 +78,7 @@ namespace PVV_LB1.SceneCounterParallel
                         {
                             fixed (byte* p = pixels)
                             {
-                                for (int i = 0; i < bufferSize; i += 3)
+                                for (int i = 0; i < bufferSize; i += 4)
                                 {
                                     byte b = p[i];
                                     byte g = p[i + 1];
@@ -141,7 +142,8 @@ namespace PVV_LB1.SceneCounterParallel
                 using var file = MediaFile.Open(opt.InputPath, new MediaOptions
                 {
                     StreamsToLoad = MediaMode.Video,
-                    VideoPixelFormat = opt.PixelFormat
+                    VideoPixelFormat = opt.PixelFormat,
+                    DecoderThreads = 16
                 });
 
                 using var outputFile = MediaBuilder
@@ -162,7 +164,7 @@ namespace PVV_LB1.SceneCounterParallel
                     using var canvas = new SKCanvas(bitmap);
                     opt.TextDrawer.Draw(canvas, frameVecs[currentFrame].SceneIndex, frameVecs[currentFrame].Distance);
                     opt.HistDrawer?.Draw(canvas, frameVecs[currentFrame].Vector);
-                    opt.LinearDrawer?.Draw(canvas, frameVecs, currentFrame);
+                    //opt.LinearDrawer?.Draw(canvas, frameVecs, currentFrame);
 
                     outputFile.Video.AddFrame(new(bitmap.GetPixelSpan(), opt.PixelFormat, opt.FrameSize));
 
