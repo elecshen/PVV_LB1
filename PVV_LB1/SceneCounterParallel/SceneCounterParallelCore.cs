@@ -176,7 +176,7 @@ namespace PVV_LB1.SceneCounterParallel
             }
         }
 
-        public static void ConcatChunks(string folder, string outPath)
+        public static async Task ConcatChunks(string folder, string outPath)
         {
             if (!Directory.Exists(folder))
                 throw new DirectoryNotFoundException($"Папка не найдена: {folder}");
@@ -219,14 +219,16 @@ namespace PVV_LB1.SceneCounterParallel
 
                 process.Start();
 
-                string output = process.StandardOutput.ReadToEnd();
-                string errors = process.StandardError.ReadToEnd();
+                var output = process.StandardOutput.ReadToEndAsync();
+                var errors = process.StandardError.ReadToEndAsync();
 
                 process.WaitForExit();
 
                 if (process.ExitCode != 0)
                 {
-                    throw new Exception($"Ошибка ffmpeg:\n\n{errors}\n\n{(!string.IsNullOrWhiteSpace(output) ? "Вывод:\n" + output : "")}");
+                    string errorMsg = await errors;
+                    string outputMsg = await output;
+                    throw new Exception($"Ошибка ffmpeg:\n\n{errorMsg}\n\n{(!string.IsNullOrWhiteSpace(outputMsg) ? "Вывод:\n" + outputMsg : "")}");
                 }
             }
             finally

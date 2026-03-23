@@ -150,7 +150,7 @@ namespace PVV_LB1.SceneCounterParallel
                 rewriteProgress.ProgressModule.StopTiming();
                 #endregion
 
-                SceneCounterParallelCore.ConcatChunks(chunkFolder, opt.OutputPath);
+                await SceneCounterParallelCore.ConcatChunks(chunkFolder, opt.OutputPath);
             }
             catch (OperationCanceledException) { }
             finally
