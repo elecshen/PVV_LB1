@@ -18,9 +18,8 @@ namespace PVV_LB1.SceneCounterParallel
         private readonly bool isTempCpuLoad = !saveCpuLoad;
         private readonly bool isTempRBuffer = !saveRBuffer;
 
-        public async Task Run(string name, SceneCounterOptions opt, CancellationToken ct)
+        public async Task Run(string name, SceneCounterOptions opt, CancellationTokenSource cts)
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var monitorGroup = monitor.GetOrCreateGroup(name);
 
             monitorGroup.AddSource(new MultiLoadSource($"CPU", new CpuMultiLoadAdapter(opt.TNum)), isTempCpuLoad);
@@ -176,9 +175,8 @@ namespace PVV_LB1.SceneCounterParallel
             return (frameCount, frameSize, fps);
         }
 
-        public unsafe async Task RunSingle(string name, SingleSceneCounterOptions opt, CancellationToken ct)
+        public async Task RunMultiThread(string name, MultiTreadSceneCounterOptions opt, CancellationTokenSource cts)
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var monitorGroup = monitor.GetOrCreateGroup(name);
 
             monitorGroup.AddSource(new MultiLoadSource($"CPU", new CpuMultiLoadAdapter(opt.TNum)), isTempCpuLoad);
@@ -193,102 +191,75 @@ namespace PVV_LB1.SceneCounterParallel
                 {
                     StreamsToLoad = MediaMode.Video,
                     VideoPixelFormat = opt.PixelFormat,
-                    DecoderThreads = opt.TNum,
+                    DecoderThreads = opt.ReadTreadNum,
                 });
 
-                var fileOpt = new FileSingleSceneCounterOptions(opt, file.Video.Info);
+                var fileOpt = new FileMultiThreadSceneCounterOptions(opt, file.Video.Info);
                 progress.ProgressModule.SetTarget(fileOpt.FramesToRead);
 
-                using var bitmap = new SKBitmap(fileOpt.FrameSize.Width, fileOpt.FrameSize.Height, SKColorType.Bgra8888, SKAlphaType.Opaque);
-                using var canvas = new SKCanvas(bitmap);
-
-                if (!file.Video.TryGetFrame(fileOpt.StartOffset, bitmap.GetPixelSpan())) return;
-
-                int currentFrame = 0;
-                int endFrame = fileOpt.FramesToRead;
-
-                int vecSize = fileOpt.N * 3;
-                var intVec = new int[vecSize];
-                var (R, G, B) = PixelToBinMap.CreateMapArrays(fileOpt.N);
-                var width = fileOpt.FrameSize.Width;
-                var bytesPerPixel = fileOpt.bitsPerPixel;
-                var pixelsTotal = fileOpt.PixelsTotal;
-                var stride = fileOpt.ImageStride;
-
-                double[] curVec = new double[vecSize], prevVec = new double[vecSize], tempVec;
-
-                double distance = 0;
-                int sceneIndex = 0;
-
-                using var outputFile = MediaBuilder
-                    .CreateContainer(fileOpt.OutputPath)
-                    .WithVideo(fileOpt.EncoderSettings)
-                    .Create();
-
-                do
-                {
-                    if (ct.IsCancellationRequested) return;
-
-                    IntPtr imagePtr = bitmap.GetPixels();
-                    byte* image = (byte*)imagePtr.ToPointer();
-
-                    Parallel.For(0, fileOpt.FrameSize.Height, new() { MaxDegreeOfParallelism = fileOpt.TNum }, y =>
+                var readChannel = Channel.CreateBounded<(int, byte[])>(
+                    new BoundedChannelOptions(readQueueSize)
                     {
-                        var localVec = ArrayPool<int>.Shared.Rent(vecSize);
-                        Array.Clear(localVec);
-
-                        int offset = y * stride;
-                        byte b, g, r;
-                        for (int x = 0; x < width; x++)
-                        {
-                            b = image[offset];
-                            g = image[offset + 1];
-                            r = image[offset + 2];
-
-                            localVec[R[r]]++;
-                            localVec[G[g]]++;
-                            localVec[B[b]]++;
-
-                            offset += bytesPerPixel;
-                        }
-
-                        for (int i = 0; i < vecSize; i++)
-                        {
-                            Interlocked.And(ref intVec[i], localVec[i]);
-                        }
-
-                        ArrayPool<int>.Shared.Return(localVec);
+                        FullMode = BoundedChannelFullMode.Wait,
+                        SingleWriter = true,
+                        SingleReader = false
                     });
+                monitorGroup.AddSource(new LoadSource("Readed frames buffer", new ChannelAdapter<(int, byte[])>(readChannel, readQueueSize)), isTempRBuffer);
 
-                    for (int i = 0; i < vecSize; i++)
+                var readProgress = new ProgressSource($"Read progress");
+                readProgress.ProgressModule.SetTarget(fileOpt.FramesToRead);
+                monitorGroup.AddSource(readProgress);
+
+                var readTask = Utils.WrapTask(
+                        () => SceneCounterParallelCore.Reader(file, readChannel, fileOpt, new ProgressControls
+                        {
+                            Start = readProgress.ProgressModule.StartTiming,
+                            Increment = readProgress.ProgressModule.Increment,
+                            Stop = readProgress.ProgressModule.StopTiming
+                        }, cts.Token),
+                        $"reader",
+                        cts);
+
+                var writeChannel = Channel.CreateBounded<(int, byte[])>(
+                    new BoundedChannelOptions(readQueueSize)
                     {
-                        curVec[i] = (double)intVec[i] / pixelsTotal;
-                    }
-                    Array.Clear(intVec);
-                    distance = 0;
-                    for (int i = 0; i < vecSize; i++)
+                        FullMode = BoundedChannelFullMode.Wait,
+                        SingleWriter = false,
+                        SingleReader = true
+                    });
+                monitorGroup.AddSource(new LoadSource("Processed frames buffer", new ChannelAdapter<(int, byte[])>(readChannel, readQueueSize)), isTempRBuffer);
+
+                double[][] frameVectors = new double[fileOpt.FramesToRead + 1][];
+                frameVectors[0] = new double[fileOpt.N * 3]; // для операции сравнения нужен вектор предыдущего кадра, но для первого кадра его нет, поэтому заглушка
+
+                var procProgress = new ProgressSource($"Proc progress");
+                procProgress.ProgressModule.SetTarget(fileOpt.FramesToRead);
+                monitorGroup.AddSource(procProgress);
+                procProgress.ProgressModule.StartTiming();
+
+                var procTasks = Enumerable.Range(0, opt.ProcessTreadNum).Select(i =>
+                    Utils.WrapTask(
+                        () => SceneCounterParallelCore.Processor(readChannel.Reader, writeChannel.Writer, frameVectors, fileOpt, new ProgressControls 
+                        { 
+                            Increment = procProgress.ProgressModule.Increment 
+                        }, cts.Token),
+                        $"processor {i}",
+                        cts)
+                ).ToArray();
+
+                var writeTask = Utils.WrapTask(
+                    () => SceneCounterParallelCore.Writer(writeChannel.Reader, frameVectors, fileOpt, new ProgressControls
                     {
-                        distance += Math.Abs(prevVec[i] - curVec[i]);
-                    }
-                    if (distance > fileOpt.Threshold)
-                        sceneIndex++;
+                        Increment = progress.ProgressModule.Increment,
+                    }, cts.Token),
+                    $"writer",
+                    cts);
 
-                    fileOpt.TextDrawer.Draw(canvas, sceneIndex, distance);
-                    fileOpt.HistDrawer?.Draw(canvas, curVec);
-                    fileOpt.LinearDrawer?.SetValue(currentFrame, distance);
-                    fileOpt.LinearDrawer?.Draw(canvas);
-
-                    tempVec = prevVec;
-                    prevVec = curVec;
-                    Array.Clear(tempVec);
-                    curVec = tempVec;
-
-                    outputFile.Video.AddFrame(new(bitmap.GetPixelSpan(), opt.PixelFormat, fileOpt.FrameSize));
-
-                    currentFrame++;
-                    progress.ProgressModule.Increment();
-                } while (currentFrame < endFrame && file.Video.TryGetNextFrame(bitmap.GetPixelSpan()));
-
+                await readTask;
+                readChannel.Writer.Complete();
+                await Task.WhenAll(procTasks);
+                writeChannel.Writer.Complete();
+                await writeTask;
             }
             finally
             {

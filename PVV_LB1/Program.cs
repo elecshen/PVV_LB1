@@ -25,19 +25,19 @@ internal partial class Program
             10, // n
             0.3, // threshold
             [/*"2160p.webm", "1440p.webm", "1080p.mp4", "720p.mp4" *//*"2160p_8bit.mp4",*/ "1440p_8bit.mp4"/*, "1080p_8bit.mp4", "720p_8bit.mp4"*/],
-            [..Enumerable.Sequence(8, 16, 8)],
+            [..Enumerable.Sequence(16, 16, 8)],
             [(4, 8), (5, 7), (6, 6)],
             [30, 60, 120],
             1, // repeats
             TimeSpan.FromSeconds(10)
         );
 
-        await TestSCParallelWithMonitoring(settings, async (s, scp, token, saveMetrics) =>
+        await TestSCParallelWithMonitoring(settings, async (s, scp, cts, saveMetrics) =>
         {
             var textDOpt = new DrawerOptions() { Anchor = DrawerAnchor.TopLeft };
             var histDOpt = new DrawerOptions() { Anchor = DrawerAnchor.TopRight, XMargin = 10f, YMargin = 10f };
             var linearDOpt = new DrawerOptions() { Anchor = DrawerAnchor.BottomLeft, XMargin = 10f };
-            var scOpt = new SingleSceneCounterOptions("", "", s.StartOffset, s.Durations[0], s.N, 0, s.Threshold)
+            var scOpt = new MultiTreadSceneCounterOptions("", "", s.StartOffset, s.Durations[0], s.N, 0, s.Threshold)
             {
                 TextDrawerOpt = textDOpt,
                 HistDrawerOpt = histDOpt,
@@ -56,9 +56,9 @@ internal partial class Program
                     {
                         for (int i = 0; i < settings.TestRepeats; i++)
                         {
-                            token.ThrowIfCancellationRequested();
+                            cts.Token.ThrowIfCancellationRequested();
 
-                            await scp.RunSingle($"single_r{i}_d{d:D3}_t{t:D2}_{name}", scOpt with { InputPath = tInput, OutputPath = tOutput, TNum = t, TimeRangeInSeconds = d }, token);
+                            await scp.RunMultiThread($"mthread_r{i}_d{d:D3}_t{t:D2}_{name}", scOpt with { InputPath = tInput, OutputPath = tOutput, TNum = t, TimeRangeInSeconds = d }, cts);
                             saveMetrics();
                         }
                     }
@@ -123,7 +123,7 @@ internal partial class Program
         }
     }
 
-    private static async Task TestSCParallelWithMonitoring(TestRunSettings settings, Func<TestRunSettings, SceneCounter, CancellationToken, Action, Task> action)
+    private static async Task TestSCParallelWithMonitoring(TestRunSettings settings, Func<TestRunSettings, SceneCounter, CancellationTokenSource, Action, Task> action)
     {
         var monitor = new MetricMonitor(TimeSpan.FromMilliseconds(200), true, maxGroupsToShow: 2, baseDirectory: $"D:\\pvv_lb1_data\\monitoring");
 
@@ -138,7 +138,7 @@ internal partial class Program
 
         try
         {
-            await action(settings, scp, cts.Token, monitor.SaveAll);
+            await action(settings, scp, cts, monitor.SaveAll);
 
             await Task.Delay(500);
         }

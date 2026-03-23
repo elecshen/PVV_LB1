@@ -6,10 +6,10 @@ using System.Drawing;
 
 namespace PVV_LB1.SceneCounterParallel.Options
 {
-    internal record class FileSingleSceneCounterOptions : SingleSceneCounterOptions
+    internal record class FileMultiThreadSceneCounterOptions : MultiTreadSceneCounterOptions
     {
         [SetsRequiredMembers]
-        public FileSingleSceneCounterOptions(SingleSceneCounterOptions scOpt, VideoStreamInfo info) : base(scOpt)
+        public FileMultiThreadSceneCounterOptions(MultiTreadSceneCounterOptions scOpt, VideoStreamInfo info) : base(scOpt)
         {
             FrameCount = info.NumberOfFrames ?? throw new InvalidOperationException("Количество кадров неизвестно"); ;
             FrameSize = info.FrameSize;
@@ -18,7 +18,13 @@ namespace PVV_LB1.SceneCounterParallel.Options
             StartFrameOffset = Math.Min(Math.Max((int)Math.Round(base.StartOffset.TotalSeconds * Fps), 0), FrameCount - FramesToRead);
 
             PixelsTotal = FrameSize.Width * FrameSize.Height;
-            ImageStride = FrameSize.Width * bitsPerPixel;
+            BufferSize = FrameSize.Width * FrameSize.Height * bitsPerPixel;
+
+            TextDrawer = new(FrameSize, base.TextDrawerOpt);
+            if (base.HistDrawerOpt is not null)
+                HistDrawer = new(FrameSize, base.N, base.HistDrawerOpt);
+            if (base.LinearDrawerOpt is not null)
+                LinearDrawer = new(FrameSize, FrameCount, (float)base.Threshold, base.LinearDrawerOpt);
 
             EncoderSettings = new(
                 FrameSize.Width,
@@ -29,11 +35,7 @@ namespace PVV_LB1.SceneCounterParallel.Options
                 CRF = 20,
                 //EncoderPreset = EncoderPreset.VerySlow
             };
-            TextDrawer = new(FrameSize, base.TextDrawerOpt);
-            if (base.HistDrawerOpt is not null)
-                HistDrawer = new(FrameSize, base.N, base.HistDrawerOpt);
-            if (base.LinearDrawerOpt is not null)
-                LinearDrawer = new(FrameSize, FrameCount, (float)base.Threshold, base.LinearDrawerOpt);
+            EncoderSettings.CodecOptions["threads"] = "8";
         }
 
         public int FrameCount { get; }
@@ -42,7 +44,7 @@ namespace PVV_LB1.SceneCounterParallel.Options
         public int FramesToRead { get; }
         public int StartFrameOffset { get; }
         public int PixelsTotal { get; }
-        public int ImageStride { get; }
+        public int BufferSize { get; }
         public VideoEncoderSettings EncoderSettings { get; }
         public SceneTextDrawer TextDrawer { get; }
         public HistGraphDrawer? HistDrawer { get; }
