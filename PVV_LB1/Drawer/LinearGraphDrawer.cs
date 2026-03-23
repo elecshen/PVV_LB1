@@ -39,13 +39,14 @@ namespace PVV_LB1.Drawer
 
         protected void DrawGraph(SKCanvas canvas, Span<double> values)
         {
+            if (values.Length == 0) return;
             using var path = new SKPath();
             float x = dataStartX;
             float y = dataStartY + dataHeight * (1f - (float)values[0]);
 
             path.MoveTo(x, y);
 
-            for (int i = 1, shift = 1; i <= values.Length; i++, shift++)
+            for (int i = 1, shift = 1; i < values.Length; i++, shift++)
             {
                 x = dataStartX + shift * pointSpacing;
                 y = dataStartY + dataHeight * (1f - (float)values[i]);

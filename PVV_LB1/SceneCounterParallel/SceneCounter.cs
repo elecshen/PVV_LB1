@@ -197,7 +197,7 @@ namespace PVV_LB1.SceneCounterParallel
                 });
 
                 var fileOpt = new FileSingleSceneCounterOptions(opt, file.Video.Info);
-                progress.ProgressModule.SetTarget(fileOpt.FramesToRead * 3);
+                progress.ProgressModule.SetTarget(fileOpt.FramesToRead);
 
                 using var bitmap = new SKBitmap(fileOpt.FrameSize.Width, fileOpt.FrameSize.Height, SKColorType.Bgra8888, SKAlphaType.Opaque);
                 using var canvas = new SKCanvas(bitmap);
